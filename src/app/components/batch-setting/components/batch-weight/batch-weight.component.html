@@ -17,12 +17,13 @@
               (click)="search(searchText)">
               Search
             </button>
+         
           </div>
         </div>
         <div class="col-md-12 grid-margin stretch-card">
           <div class="card">
             <div class="card-body table-responsive">
-              <div class="tw-text-center" *ngIf="batchArr?.length == 0">
+              <div class="tw-text-center" *ngIf="batchArr?.length">
                 <h3 class="text-danger">No Data Matches Your Search Word</h3>
               </div>
               <table *ngIf="batchArr?.length != 0" class="table table-hover caption-top align-center" id="sku">
@@ -165,56 +166,45 @@
     <button type="button" class="btn-close" aria-label="Close" (click)="modal.dismiss('Cross click')"></button>
   </div>
   <div class="modal-body table-responsive">
-    <table class="table">
-      <thead>
-        <tr>
-          <th>Matarial Name</th>
-          <th>Matarial Code</th>
-          <th>SAP Weight</th>
-          <th>Actual Weight</th>
-          <th>DEVIATION %</th>
-          <th class="timestamp-column">Time Stamp</th>
-          <th>Process Type</th>
-          <th>Room Name</th>
-        </tr>
-      </thead>
-      <tbody *ngFor="let item of JobOrderMatairal">
-        <tr>
-          <td>{{ item?.materialName }}</td>
-          <td>{{ item?.uid }}</td>
-          <td>{{ item?.sapweight }}</td>
-          <td>
-            {{
-            item?.handheldweight && item?.handheldweight !== "-1"
-            ? item?.handheldweight
-            : "N/A"
-            }}
-          </td>
-          <td>{{ item?.deviation != -1 ? item?.deviation : "N/A" }}</td>
-          <td class="timestamp-column">
-            {{
-            item?.timeStamp
-            ? (item?.timeStamp | date: "dd-MM-yyyy HH:mm a")
-            : "N/A"
-            }}
-          </td>
-          <td>
-            <span class="process-type-badge" [ngClass]="{
-                'process-type-split': item?.processType === 'Split',
-                'process-type-dispense': item?.processType === 'Dispense',
-                'process-type-pending': item?.processType === 'Pending'
-              }">
-              {{ item?.processType || "N/A" }}
-            </span>
-          </td>
-          <td>{{ item?.roomName || "N/A" }}</td>
-        </tr>
-        <tr style="border-bottom: solid 1px"></tr>
-      </tbody>
-    </table>
+  <table class="table">
+    <thead>
+      <tr>
+        <th>Material Name</th>
+        <th>Material Code</th>
+        <th>SAP Weight</th>
+        <th>Actual Weight</th>
+        <th>Deviation %</th>
+        <th class="timestamp-column">Time Stamp</th>
+        <th>Process Type</th>
+        <th>Room Name</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr *ngFor="let item of JobOrderMatairal" style="border-bottom: solid 1px">
+        <td>{{ item?.materialName }}</td>
+        <td>{{ item?.uid }}</td>
+        <td>{{ getSapWeight(item) }}</td>
+        <td>{{ getActualWeight(item) }}</td>
+        <td>{{ getDeviation(item) }}</td>
+        <td class="timestamp-column">
+          {{ item?.timeStamp ? (item?.timeStamp | date: "dd-MM-yyyy HH:mm a") : "N/A" }}
+        </td>
+        <td>
+          <span class="process-type-badge" [ngClass]="{
+              'process-type-split': item?.processType === 'Split',
+              'process-type-dispense': item?.processType === 'Dispense',
+              'process-type-pending': item?.processType === 'Pending'
+            }">
+            {{ item?.processType || "N/A" }}
+          </span>
+        </td>
+        <td>{{ item?.roomName || "N/A" }}</td>
+      </tr>
+    </tbody>
+  </table>
   </div>
   <div class="modal-footer">
-    <button type="button" class="btn btn-primary" (click)="exportPdf()">
+    <button type="button" class="btn btn-primary" (click)="exportPdf()" [disabled]="!JobOrderMatairal?.length">
       Download
     </button>
     <button type="button" class="btn btn-light" (click)="modal.close('Close click')">

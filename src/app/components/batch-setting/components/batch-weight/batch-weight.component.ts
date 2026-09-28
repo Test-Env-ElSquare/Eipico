@@ -131,11 +131,9 @@ export class BatchWeightComponent implements OnInit {
           <tr>
             <td>${this.escapeHtml(item.materialName || 'N/A')}</td>
             <td>${this.escapeHtml(item.uid || 'N/A')}</td>
-            <td>${this.escapeHtml(this.getSapWeight(item))}</td>
-            <td>${this.escapeHtml(this.getSapWeight(item))}</td>
-            <td>${this.escapeHtml(
-              item.deviation !== -1 ? item.deviation : 'N/A',
-            )}</td>
+        <td>${this.escapeHtml(this.getSapWeight(item))}</td>
+<td>${this.escapeHtml(this.getActualWeight(item))}</td>
+<td>${this.escapeHtml(this.getDeviation(item))}</td>
             <td>${this.escapeHtml(
               datePipe.transform(item.timeStamp, 'dd-MM-yyyy HH:mm a') || 'N/A',
             )}</td>
@@ -245,8 +243,8 @@ export class BatchWeightComponent implements OnInit {
       'Material Name': item.materialName || 'N/A',
       'Material Code': item.uid || 'N/A',
       'SAP Weight': this.getSapWeight(item),
-      'Actual Weight': this.getSapWeight(item),
-      'Deviation %': item.deviation !== -1 ? item.deviation : 'N/A',
+      'Actual Weight': this.getActualWeight(item),
+      'Deviation %': this.getDeviation(item),
       'Time Stamp':
         datePipe.transform(item.timeStamp, 'dd-MM-yyyy HH:mm a') || 'N/A',
       'Process Type': item.processType || 'N/A',
@@ -278,7 +276,9 @@ export class BatchWeightComponent implements OnInit {
     });
     this.saveAsExcelFile(excelBuffer, 'JobOrderMaterials');
   }
-
+  private normalizeDate(ts: string | null): string | null {
+    return ts ? ts.replace(/(\.\d{3})\d+/, '$1') : null;
+  }
   exportPdf(): void {
     const datePipe = new DatePipe('en-US');
     import('jspdf').then((jsPDF) => {
@@ -302,8 +302,8 @@ export class BatchWeightComponent implements OnInit {
           item.materialName || 'N/A',
           item.uid || 'N/A',
           this.getSapWeight(item),
-          this.getSapWeight(item),
-          item.deviation !== -1 ? item.deviation : 'N/A',
+          this.getActualWeight(item),
+          this.getDeviation(item),
           datePipe.transform(item.timeStamp, 'dd-MM-yyyy HH:mm a') || 'N/A',
           item.processType || 'N/A',
           item.roomName || 'N/A',
@@ -366,8 +366,20 @@ export class BatchWeightComponent implements OnInit {
     });
   }
 
-  private getSapWeight(item: JobOrderMatairal): string {
+  getSapWeight(item: JobOrderMatairal): string {
     return item.sapweight && item.sapweight !== '-1' ? item.sapweight : 'N/A';
+  }
+
+  getActualWeight(item: JobOrderMatairal): string {
+    return item.handheldweight && item.handheldweight !== '-1'
+      ? item.handheldweight
+      : 'N/A';
+  }
+
+  getDeviation(item: JobOrderMatairal): string | number {
+    return item.deviation != null && Number(item.deviation) !== -1
+      ? item.deviation
+      : 'N/A';
   }
   private saveAsExcelFile(buffer: any, fileName: string): void {
     const data: Blob = new Blob([buffer], { type: 'application/octet-stream' });
