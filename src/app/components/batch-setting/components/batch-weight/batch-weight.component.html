@@ -23,7 +23,7 @@
         <div class="col-md-12 grid-margin stretch-card">
           <div class="card">
             <div class="card-body table-responsive">
-              <div class="tw-text-center" *ngIf="batchArr?.length">
+              <div class="tw-text-center" *ngIf="batchArr?.length==0">
                 <h3 class="text-danger">No Data Matches Your Search Word</h3>
               </div>
               <table *ngIf="batchArr?.length != 0" class="table table-hover caption-top align-center" id="sku">
