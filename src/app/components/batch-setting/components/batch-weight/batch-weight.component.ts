@@ -448,4 +448,43 @@ export class BatchWeightComponent implements OnInit {
   ngOnInit(): void {
     this.getAll();
   }
+
+  materialToDelete: JobOrderMatairal | null = null;
+
+  deleteMaterial(item: JobOrderMatairal, confirmTpl: TemplateRef<any>): void {
+    if (!item?.uid || !this.batchId) {
+      return;
+    }
+
+    this.materialToDelete = item;
+    this._modalService
+      .open(confirmTpl, { size: 'sm', centered: true, backdrop: 'static' })
+      .result.then(
+        () => this.confirmDelete(),
+        () => (this.materialToDelete = null), // cancelled / dismissed
+      );
+  }
+
+  private confirmDelete(): void {
+    const item = this.materialToDelete;
+    if (!item?.uid) {
+      return;
+    }
+
+    this._historicalDashboardService
+      .DeleteJobOrderMaterial(this.batchId, item.uid)
+      .subscribe({
+        next: () => {
+          this._toastr.success('Material deleted successfully');
+          this.materialToDelete = null;
+          this._historicalDashboardService
+            .JobOrderMatairal(this.batchId)
+            .subscribe((data) => (this.JobOrderMatairal = data));
+        },
+        error: () => {
+          this._toastr.error('Failed to delete material');
+          this.materialToDelete = null;
+        },
+      });
+  }
 }
