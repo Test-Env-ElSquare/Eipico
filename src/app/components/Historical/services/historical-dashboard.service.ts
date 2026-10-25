@@ -308,4 +308,15 @@ export class HistoricalDashboardService {
       params: { lineId: lineId },
     });
   }
+
+
+  DeleteJobOrderMaterial(jobid: string, uid: string): Observable<string> {
+  return this._http.delete(
+    environment.url + 'api/Dashboards/JobOrderMaterial',
+    {
+      params: { jobid, uid },
+      responseType: 'text', 
+    },
+  );
+}
 }
