@@ -4,7 +4,7 @@
       <h4>Alarms</h4>
       <p>Monitor active and acknowledged alarms across production lines.</p>
     </div>
-    <button class="btn btn-outline-primary" type="button" (click)="loadStoppageAlarms()">
+    <button class="btn btn-outline-primary" type="button" (click)="refresh()">
       <i data-feather="refresh-cw"></i>
       Refresh
     </button>
@@ -16,7 +16,7 @@
         class="nav-link"
         [class.active]="activeTab === 'stoppage'"
         type="button"
-        (click)="activeTab = 'stoppage'"
+        (click)="setTab('stoppage')"
       >
         Stoppage Alarms
       </button>
@@ -26,7 +26,7 @@
         class="nav-link"
         [class.active]="activeTab === 'voltage'"
         type="button"
-        (click)="activeTab = 'voltage'"
+        (click)="setTab('voltage')"
       >
         Voltage
       </button>
@@ -199,10 +199,196 @@
       </div>
     </div>
 
-    <div *ngIf="activeTab === 'voltage'" class="card">
-      <div class="card-body empty-state">
-        <h5>Voltage alarms</h5>
-        <p>Voltage alarm API will be connected in this tab.</p>
+    <div *ngIf="activeTab === 'voltage'">
+      <div class="card filter-card">
+        <div class="card-body">
+          <div class="row g-3 align-items-end">
+            <div class="col-lg-2 col-md-4">
+              <label class="form-label">Factory</label>
+              <select class="form-control" [(ngModel)]="voltageFilters.factoryId" (change)="onFactoryChange()">
+                <option [ngValue]="null">All factories</option>
+                <option *ngFor="let item of factories" [ngValue]="item.id">{{ item.name }}</option>
+              </select>
+            </div>
+            <div class="col-lg-2 col-md-4">
+              <label class="form-label">Transformer</label>
+              <select
+                class="form-control"
+                [(ngModel)]="voltageFilters.transformerId"
+                [disabled]="!voltageFilters.factoryId"
+                (change)="loadVoltageAlarms()"
+              >
+                <option [ngValue]="null">{{ isTransformersLoading ? 'Loading...' : 'All transformers' }}</option>
+                <option *ngFor="let transformer of transformers" [ngValue]="transformer.id">{{ transformer.transformerName }}</option>
+              </select>
+            </div>
+            <div class="col-lg-2 col-md-4">
+              <label class="form-label">Phase</label>
+              <select class="form-control" [(ngModel)]="voltageFilters.phase" (change)="loadVoltageAlarms()">
+                <option [ngValue]="null">All</option>
+                <option *ngFor="let phase of phases" [ngValue]="phase.value">{{ phase.name }}</option>
+              </select>
+            </div>
+            <div class="col-lg-2 col-md-4">
+              <label class="form-label">Acknowledged</label>
+              <select class="form-control" [(ngModel)]="voltageFilters.isAcknowledged" (change)="loadVoltageAlarms()">
+                <option [ngValue]="null">All</option>
+                <option [ngValue]="false">Not acknowledged</option>
+                <option [ngValue]="true">Acknowledged</option>
+              </select>
+            </div>
+            <div class="col-lg-2 col-md-4">
+              <label class="form-label">From</label>
+              <input class="form-control" type="date" [(ngModel)]="voltageFilters.from" />
+            </div>
+            <div class="col-lg-2 col-md-4">
+              <label class="form-label">To</label>
+              <input class="form-control" type="date" [(ngModel)]="voltageFilters.to" />
+            </div>
+            <div class="col-12 filter-actions">
+              <button class="btn btn-primary" type="button" (click)="loadVoltageAlarms()">Apply</button>
+              <button class="btn btn-light" type="button" (click)="resetVoltageFilters()">Reset</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="row summary-row">
+        <div class="col-md-4">
+          <div class="summary-box">
+            <span>Total</span>
+            <strong>{{ voltageAlarms.length }}</strong>
+          </div>
+        </div>
+        <div class="col-md-4">
+          <div class="summary-box active">
+            <span>Active</span>
+            <strong>{{ voltageActiveCount }}</strong>
+          </div>
+        </div>
+        <div class="col-md-4">
+          <div class="summary-box warning">
+            <span>Not acknowledged</span>
+            <strong>{{ voltageNotAcknowledgedCount }}</strong>
+          </div>
+        </div>
+      </div>
+
+      <div *ngIf="voltageErrorMessage" class="alert alert-danger">{{ voltageErrorMessage }}</div>
+
+      <div class="card">
+        <div class="card-body">
+          <div class="table-responsive">
+            <table class="table table-hover alarm-table">
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Transformer</th>
+                  <th>Phase</th>
+                  <th>Type</th>
+                  <th>Threshold</th>
+                  <th>Trigger</th>
+                  <th>Latest</th>
+                  <th>From</th>
+                  <th>Raised At</th>
+                  <th>Duration</th>
+                  <th>Status</th>
+                  <th>Acknowledgement</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr *ngIf="isVoltageLoading">
+                  <td colspan="13" class="text-center py-4">Loading voltage alarms...</td>
+                </tr>
+                <tr *ngIf="!isVoltageLoading && voltageAlarms.length === 0">
+                  <td colspan="13" class="text-center py-4">No voltage alarms found.</td>
+                </tr>
+                <tr *ngFor="let alarm of voltageAlarms" [class.selected-row]="selectedVoltageAlarm?.id === alarm.id">
+                  <td>{{ alarm.id }}</td>
+                  <td>{{ alarm.transformerName }}</td>
+                  <td>{{ alarm.phaseName }}</td>
+                  <td><span class="reason">{{ alarm.alarmTypeName }}</span></td>
+                  <td>{{ alarm.thresholdVoltage }}</td>
+                  <td>{{ alarm.triggerValue }}</td>
+                  <td>{{ alarm.latestValue }}</td>
+                  <td>{{ alarm.from | date:'short' }}</td>
+                  <td>{{ alarm.alarmRaisedAt | date:'short' }}</td>
+                  <td>{{ formatDuration(alarm.durationMinutes) }}</td>
+                  <td>
+                    <span class="badge" [class.bg-danger]="alarm.isActive" [class.bg-secondary]="!alarm.isActive">
+                      {{ alarm.statusName || (alarm.isActive ? 'Active' : 'Closed') }}
+                    </span>
+                  </td>
+                  <td>
+                    <span class="badge" [class.bg-success]="alarm.isAcknowledged" [class.bg-warning]="!alarm.isAcknowledged">
+                      {{ alarm.isAcknowledged ? 'Acknowledged' : 'Pending' }}
+                    </span>
+                  </td>
+                  <td class="actions-cell">
+                    <button class="btn btn-sm btn-outline-info" type="button" (click)="viewVoltageAlarm(alarm)">View</button>
+                    <button
+                      class="btn btn-sm btn-outline-success"
+                      type="button"
+                      [disabled]="alarm.isAcknowledged || isAcknowledgingVoltageId === alarm.id"
+                      (click)="acknowledgeVoltage(alarm)"
+                    >
+                      {{ isAcknowledgingVoltageId === alarm.id ? 'Saving...' : 'Ack' }}
+                    </button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div *ngIf="selectedVoltageAlarm" class="card details-card">
+        <div class="card-body">
+          <div class="details-header">
+            <h5>Voltage Alarm #{{ selectedVoltageAlarm.id }}</h5>
+            <button class="btn btn-sm btn-light" type="button" (click)="selectedVoltageAlarm = null">Close</button>
+          </div>
+          <div class="row">
+            <div class="col-md-3 detail-item">
+              <span>Transformer</span>
+              <strong>{{ selectedVoltageAlarm.transformerName }} ({{ selectedVoltageAlarm.sourceId }})</strong>
+            </div>
+            <div class="col-md-3 detail-item">
+              <span>Phase</span>
+              <strong>{{ selectedVoltageAlarm.phaseName }}</strong>
+            </div>
+            <div class="col-md-3 detail-item">
+              <span>Alarm Type</span>
+              <strong>{{ selectedVoltageAlarm.alarmTypeName }}</strong>
+            </div>
+            <div class="col-md-3 detail-item">
+              <span>Status</span>
+              <strong>{{ selectedVoltageAlarm.statusName }}</strong>
+            </div>
+            <div class="col-md-3 detail-item">
+              <span>Threshold / Trigger / Latest</span>
+              <strong>{{ selectedVoltageAlarm.thresholdVoltage }} / {{ selectedVoltageAlarm.triggerValue }} / {{ selectedVoltageAlarm.latestValue }}</strong>
+            </div>
+            <div class="col-md-3 detail-item">
+              <span>Restored Value</span>
+              <strong>{{ selectedVoltageAlarm.restoredValue ?? '-' }}</strong>
+            </div>
+            <div class="col-md-3 detail-item">
+              <span>From / To</span>
+              <strong>{{ selectedVoltageAlarm.from | date:'short' }} - {{ selectedVoltageAlarm.to ? (selectedVoltageAlarm.to | date:'short') : 'Ongoing' }}</strong>
+            </div>
+            <div class="col-md-3 detail-item">
+              <span>Acknowledged By</span>
+              <strong>
+                {{ selectedVoltageAlarm.acknowledgedByUserName || '-' }}
+                <ng-container *ngIf="selectedVoltageAlarm.acknowledgedAt">
+                  ({{ selectedVoltageAlarm.acknowledgedAt | date:'short' }})
+                </ng-container>
+              </strong>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   </div>
