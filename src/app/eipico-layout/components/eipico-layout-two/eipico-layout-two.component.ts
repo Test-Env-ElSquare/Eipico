@@ -29,26 +29,12 @@ export class EipicoLayoutTwoComponent implements OnInit, AfterViewInit {
 
   onStartConnection() {
     this._LayoutService
-      .startConnection()
-      .then(() => {
-        console.log(' Connected to SignalR Hub');
-        this._LayoutService.onAllMachineUpdate((data) => {
-          console.log(' Received Data:', data);
-          this.receivedData = JSON.parse(JSON.stringify(data));
-
-          this.updateMachinesData(data);
-        });
-
-        const factoryId = 3;
-        return this._LayoutService.hubConnection.invoke(
-          'JoinFactoryGroup',
-          factoryId,
-        );
+      .startConnection(3, (data) => {
+        console.log(' Received Data:', data);
+        this.receivedData = JSON.parse(JSON.stringify(data));
+        this.updateMachinesData(data);
       })
-      .then(() => {
-        console.log(' Joined Factory Group');
-        console.log(' Requested factory data');
-      })
+      .then(() => console.log(' Connected to SignalR Hub'))
       .catch((err) => {
         console.error(' Error starting or joining SignalR', err);
       });

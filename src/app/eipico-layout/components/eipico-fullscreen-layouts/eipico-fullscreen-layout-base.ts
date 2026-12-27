@@ -80,7 +80,63 @@ export abstract class EipicoFullscreenLayoutBase implements OnInit, OnDestroy {
     protected ngZone: NgZone,
   ) {}
 
+  // ── Timeline debug: every step logged with ms since the page opened ──
+  private timelineStartMs = 0;
+  private timelineConnectedMs: number | null = null;
+  private timelineLastSignalMs: number | null = null;
+  private timelineSignalCount = 0;
+
+  private logTimeline(step: string, extra: Record<string, unknown> = {}): void {
+    const now = performance.now();
+    console.log(
+      `%c[Timeline][F${this.factoryId}] +${Math.round(now - this.timelineStartMs)}ms  ${step}`,
+      'color:#0a7;font-weight:bold',
+      { at: new Date().toLocaleTimeString(), ...extra },
+    );
+  }
+
+  private logMachineSignalTimeline(data: any[]): void {
+    const now = performance.now();
+    this.timelineSignalCount++;
+    const lines = Array.isArray(data) ? data : [];
+    const machineCount = lines.reduce(
+      (sum, line) => sum + (line?.machines?.length ?? 0),
+      0,
+    );
+    const latestMachineTs = lines
+      .flatMap((line) => line?.machines ?? [])
+      .map((m: any) => this.getLatestMachineTimestamp([m]))
+      .filter((ts): ts is number => ts !== null)
+      .reduce((max, ts) => Math.max(max, ts), 0);
+
+    this.logTimeline(
+      this.timelineSignalCount === 1
+        ? '⭐ FIRST ReceiveFactorySignals'
+        : `ReceiveFactorySignals #${this.timelineSignalCount}`,
+      {
+        msSinceConnected:
+          this.timelineConnectedMs !== null
+            ? Math.round(now - this.timelineConnectedMs)
+            : null,
+        msSincePreviousSignal:
+          this.timelineLastSignalMs !== null
+            ? Math.round(now - this.timelineLastSignalMs)
+            : null,
+        lineCount: lines.length,
+        machineCount,
+        lineIds: lines.map((l) => l?.lineId),
+        newestMachineSignal: latestMachineTs
+          ? new Date(latestMachineTs).toLocaleTimeString()
+          : null,
+        rawFirstLine: lines[0],
+      },
+    );
+    this.timelineLastSignalMs = now;
+  }
+
   ngOnInit(): void {
+    this.timelineStartMs = performance.now();
+    this.logTimeline('Page init', { page: this.pageLabel, url: location.href });
     this.productionSectionGroups = this.buildProductionSectionGroups();
     this.staleLinesRefreshTimer = setInterval(() => {
       this.cdr.detectChanges();
@@ -253,43 +309,64 @@ export abstract class EipicoFullscreenLayoutBase implements OnInit, OnDestroy {
     return `${value.toFixed(1)}%`;
   }
   onStartConnection(): void {
+    this.logTimeline('Machines hub: start() called', {
+      hubUrl: `signalsHub?factoryId=${this.factoryId}`,
+    });
     this.layoutService
-      .startConnection()
-      .then(() => {
-        this.layoutService.onAllMachineUpdate((data: any[]) => {
-          const receivedAt = performance.now();
-          this.logSignalReceived(data, receivedAt);
-          this.ngZone.run(() => {
-            this.receivedData = data;
-            this.updateMachinesData(data);
-            this.cdr.detectChanges();
-            this.logRenderDebug(data, receivedAt);
-          });
-        });
-
-        this.layoutService.hubConnection.onreconnected(() => {
-          this.layoutService.hubConnection.invoke(
-            'JoinFactoryGroup',
-            this.factoryId,
+      .startConnection(this.factoryId, (data: any[]) => {
+        const receivedAt = performance.now();
+        this.logMachineSignalTimeline(data);
+        this.logSignalReceived(data, receivedAt);
+        this.ngZone.run(() => {
+          this.receivedData = data;
+          this.updateMachinesData(data);
+          this.cdr.detectChanges();
+          this.logRenderDebug(data, receivedAt);
+          requestAnimationFrame(() =>
+            this.logTimeline('Machines rendered on screen', {
+              renderMs: Math.round(performance.now() - receivedAt),
+            }),
           );
         });
-
-        return this.layoutService.hubConnection.invoke(
-          'JoinFactoryGroup',
-          this.factoryId,
-        );
       })
       .then(() => {
+        this.timelineConnectedMs = performance.now();
+        const hub = this.layoutService.hubConnection;
+        this.logTimeline('Machines hub: CONNECTED (waiting for first signal...)', {
+          connectionId: hub.connectionId,
+          state: hub.state,
+        });
+        hub.onreconnecting((err) =>
+          this.logTimeline('Machines hub: RECONNECTING', { error: err?.message }),
+        );
+        hub.onreconnected((id) => {
+          this.timelineConnectedMs = performance.now();
+          this.timelineSignalCount = 0;
+          this.logTimeline('Machines hub: RECONNECTED (waiting for snapshot...)', {
+            connectionId: id,
+          });
+        });
+        hub.onclose((err) =>
+          this.logTimeline('Machines hub: CLOSED', { error: err?.message }),
+        );
         this.onStartScaleStatusConnection();
       })
-      .catch((err) => console.error('SignalR error:', err));
+      .catch((err) => {
+        this.logTimeline('Machines hub: FAILED to connect', { error: err?.message });
+        console.error('SignalR error:', err);
+      });
   }
 
   onStartScaleStatusConnection(): void {
+    this.logTimeline('Scales hub: start() called');
     this.layoutService
       .startScaleStatusConnection(this.factoryId)
       .then(() => {
+        this.logTimeline('Scales hub: CONNECTED');
         this.layoutService.onInitialScales((data: any[]) => {
+          this.logTimeline('⭐ InitialScales received', {
+            scaleCount: Array.isArray(data) ? data.length : 0,
+          });
           this.ngZone.run(() => {
             this.setScales(data);
             this.cdr.detectChanges();
@@ -297,6 +374,10 @@ export abstract class EipicoFullscreenLayoutBase implements OnInit, OnDestroy {
         });
 
         this.layoutService.onScaleUpdate((updated: any) => {
+          this.logTimeline('ReceiveScaleUpdate', {
+            scaleName: updated?.scaleName,
+            lastSignalTime: updated?.lastSignalTime,
+          });
           this.ngZone.run(() => {
             this.upsertScale(updated);
             this.cdr.detectChanges();

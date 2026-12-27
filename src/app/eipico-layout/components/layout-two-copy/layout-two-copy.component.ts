@@ -106,23 +106,14 @@ export class LayoutTwoCopyComponent implements OnInit {
   // ── SignalR ───────────────────────────────────────────────
   onStartConnection(): void {
     this._LayoutService
-      .startConnection()
-      .then(() => {
-        console.log('Connected to SignalR Hub');
-        this._LayoutService.onAllMachineUpdate((data: any[]) => {
-          const receivedAt = performance.now();
-          this.logSignalReceived(data, 3);
-          this.receivedData = data;
-          this.updateMachinesData(data);
-          this.logRenderDebug(data, 3, receivedAt);
-        });
-        const factoryId = 3;
-        return this._LayoutService.hubConnection.invoke(
-          'JoinFactoryGroup',
-          factoryId,
-        );
+      .startConnection(3, (data: any[]) => {
+        const receivedAt = performance.now();
+        this.logSignalReceived(data, 3);
+        this.receivedData = data;
+        this.updateMachinesData(data);
+        this.logRenderDebug(data, 3, receivedAt);
       })
-      .then(() => console.log('Joined Factory Group'))
+      .then(() => console.log('Connected to SignalR Hub'))
       .catch((err) => console.error('SignalR error:', err));
   }
 

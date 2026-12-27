@@ -35,25 +35,12 @@ export class EipicoLayoutOneComponent implements OnInit, AfterViewInit {
 
   onStartConnection() {
     this._LayoutService
-      .startConnection()
-      .then(() => {
-        console.log(' Connected to SignalR Hub');
-        this._LayoutService.onAllMachineUpdate((data) => {
-          console.log(' Received Data:', data);
-          this.receivedData = data;
-          this.updateMachinesData(data);
-        });
-
-        const factoryId = 2;
-        return this._LayoutService.hubConnection.invoke(
-          'JoinFactoryGroup',
-          factoryId,
-        );
+      .startConnection(2, (data) => {
+        console.log(' Received Data:', data);
+        this.receivedData = data;
+        this.updateMachinesData(data);
       })
-      .then(() => {
-        console.log(' Joined Factory Group');
-        console.log(' Requested factory data');
-      })
+      .then(() => console.log(' Connected to SignalR Hub'))
       .catch((err) => {
         console.error(' Error starting or joining SignalR', err);
       });

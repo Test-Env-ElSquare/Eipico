@@ -1,4 +1,8 @@
 import { Component, OnInit } from '@angular/core';
+import { formatDate } from '@angular/common';
+import { EMPTY, Subscription } from 'rxjs';
+import { expand, finalize, map, reduce } from 'rxjs/operators';
+import { ToastrService } from 'ngx-toastr';
 import { ReportsService } from '../../services/reports.service';
 import { Transformars, TransformersRead } from '../../model/model';
 import { FormBuilder, FormGroup, Validators } from '@angular/forms';
@@ -20,7 +24,12 @@ export class EnergyReportComponent implements OnInit {
   sizes!: any[];
   selectedSize: any = '';
   page: number = 1;
-  totalCount: number;
+  pageSize: number = 20;
+  totalCount: number = 0;
+  isExporting: boolean = false;
+  private customQuery: { transformer: string; from: string; to: string } | null =
+    null;
+  private readsSubscription?: Subscription;
   tranformerRead: TransformersRead[] = [];
   previousTransformerRead: TransformersRead | null = null;
   tranformerReadCustom: any;
@@ -170,7 +179,8 @@ export class EnergyReportComponent implements OnInit {
     private _fb: FormBuilder,
     public _authService: AuthService,
     private _appService: AppService,
-    private _energyService: SignalREnergyService
+    private _energyService: SignalREnergyService,
+    private _toastr: ToastrService
   ) {}
 
   ngOnInit(): void {
@@ -188,9 +198,34 @@ export class EnergyReportComponent implements OnInit {
   initFrom() {
     this.form = this._fb.group({
       factoryId: [null, Validators.required],
-      from: [new Date().toISOString().split('T')[0], Validators.required],
-      to: [new Date().toISOString().split('T')[0], Validators.required],
+      from: [
+        formatDate(new Date(), "yyyy-MM-dd'T'00:00", 'en-US'),
+        Validators.required,
+      ],
+      to: [
+        formatDate(new Date(), "yyyy-MM-dd'T'HH:mm", 'en-US'),
+        Validators.required,
+      ],
     });
+  }
+
+  get isRangeInvalid(): boolean {
+    const { from, to } = this.form.value;
+    return !!from && !!to && from >= to;
+  }
+
+  // datetime-local inputs omit the seconds, the API expects YYYY-MM-DDTHH:mm:ss
+  private toApiDateTime(value: string): string {
+    return value.length === 16 ? `${value}:00` : value;
+  }
+
+  private resetCustomReads(): void {
+    this.readsSubscription?.unsubscribe();
+    this.customQuery = null;
+    this.tranformerReadCustom = [];
+    this.totalCount = 0;
+    this.totalEnergyConsumption = 0;
+    this.page = 1;
   }
   getAllFactories() {
     this._appService.GetAllFactories().subscribe({
@@ -208,7 +243,7 @@ export class EnergyReportComponent implements OnInit {
     this.selectedtransformer = '';
     this.tranformerRead = [];
     this.previousTransformerRead = null;
-    this.tranformerReadCustom = [];
+    this.resetCustomReads();
     this.energyChartOptions = null;
 
     this._reportServices.GetAllTransformars(factoryId).subscribe((data) => {
@@ -228,6 +263,7 @@ export class EnergyReportComponent implements OnInit {
   }
 
   liveData() {
+    this.readsSubscription?.unsubscribe();
     const sourceId = this.selectedtransformer;
     this._energyService.startConnection(sourceId).then(() => {
       this._energyService.energyUpdate((data) => {
@@ -236,23 +272,51 @@ export class EnergyReportComponent implements OnInit {
         this.buildLiveChart();
         this.customBtnClicked = false;
         this.isCustomSearch = false;
-        this.tranformerReadCustom = [];
+        this.resetCustomReads();
       });
     });
   }
 
   getTransformerReads() {
-    const start = this.form.get('from')?.value;
-    const end = this.form.get('to')?.value;
-    this._reportServices
-      .TransformersReads(this.selectedtransformer, start, end)
-      .subscribe((data) => {
-        this.tranformerReadCustom = data.consumption;
-        console.log(this.tranformerReadCustom);
-        this.totalEnergyConsumption = data.totalEnergyConsumption || 0;
-        this.tranformerRead = [];
-        this.previousTransformerRead = null;
-        this.buildCustomChart();
+    this.customQuery = {
+      transformer: this.selectedtransformer,
+      from: this.toApiDateTime(this.form.get('from')?.value),
+      to: this.toApiDateTime(this.form.get('to')?.value),
+    };
+    this.page = 1;
+    this.loadCustomReads();
+  }
+
+  onCustomPageChange(event: { first: number; rows: number }): void {
+    this.pageSize = event.rows;
+    this.page = Math.floor(event.first / event.rows) + 1;
+    this.loadCustomReads();
+  }
+
+  private loadCustomReads(): void {
+    if (!this.customQuery) {
+      return;
+    }
+
+    const { transformer, from, to } = this.customQuery;
+    this.readsSubscription?.unsubscribe();
+    this.readsSubscription = this._reportServices
+      .TransformersReads(transformer, from, to, this.page, this.pageSize)
+      .subscribe({
+        next: (data) => {
+          this.tranformerReadCustom = data.consumption || [];
+          this.totalCount = data.totalCount || 0;
+          this.totalEnergyConsumption = data.totalEnergyConsumption || 0;
+          this.tranformerRead = [];
+          this.previousTransformerRead = null;
+          this.buildCustomChart();
+        },
+        error: (err) => {
+          console.log(err);
+          this.resetCustomReads();
+          this.buildCustomChart();
+          this._toastr.error('Failed to load energy reads');
+        },
       });
   }
 
@@ -265,8 +329,55 @@ export class EnergyReportComponent implements OnInit {
   }
 
   exportExcel() {
+    const loadedRows = this.tranformerReadCustom || [];
+    if (
+      !this.customBtnClicked ||
+      !this.customQuery ||
+      loadedRows.length >= this.totalCount
+    ) {
+      this.writeExcel(this.getExcelRows(loadedRows));
+      return;
+    }
+
+    // The table holds a single page, so load the whole period before exporting.
+    // Keeps requesting pages in case the API caps the page size.
+    const { transformer, from, to } = this.customQuery;
+    const pageSize = this.totalCount;
+    const getPage = (pageNum: number) =>
+      this._reportServices
+        .TransformersReads(transformer, from, to, pageNum, pageSize)
+        .pipe(
+          map((data) => ({
+            pageNum,
+            rows: data.consumption || [],
+            totalCount: data.totalCount,
+          }))
+        );
+    let loaded = 0;
+
+    this.isExporting = true;
+    getPage(1)
+      .pipe(
+        expand((result) => {
+          loaded += result.rows.length;
+          return result.rows.length && loaded < result.totalCount
+            ? getPage(result.pageNum + 1)
+            : EMPTY;
+        }),
+        reduce((all, result) => all.concat(result.rows), [] as any[]),
+        finalize(() => (this.isExporting = false))
+      )
+      .subscribe({
+        next: (rows) => this.writeExcel(this.getExcelRows(rows, transformer)),
+        error: (err) => {
+          console.log(err);
+          this._toastr.error('Failed to export energy reads');
+        },
+      });
+  }
+
+  private writeExcel(exportRows: any[]): void {
     import('xlsx').then((xlsx) => {
-      const exportRows = this.getExcelRows();
       const worksheet = xlsx.utils.json_to_sheet(exportRows);
       const workbook = { Sheets: { data: worksheet }, SheetNames: ['data'] };
       const excelBuffer: any = xlsx.write(workbook, {
@@ -277,13 +388,16 @@ export class EnergyReportComponent implements OnInit {
     });
   }
 
-  getExcelRows(): any[] {
+  getExcelRows(
+    customRows: any[],
+    transformer: string = this.customQuery?.transformer || ''
+  ): any[] {
     if (this.customBtnClicked && this.isCustomSearch) {
-      return (this.tranformerReadCustom || []).map((energy: any) => {
+      return customRows.map((energy: any) => {
         const row: any = {
           Plant: this.selectedFactoryName,
-          Transformer: this.selectedtransformer || '',
-          Day: this.formatDateForExcel(energy.startDay),
+          Transformer: transformer,
+          Hour: this.formatHour(energy.startDay),
           'Total Energy': energy.totalEnergyConsumption,
         };
 
@@ -420,7 +534,8 @@ export class EnergyReportComponent implements OnInit {
   }
 
   buildCustomChart(): void {
-    const rows = this.tranformerReadCustom || [];
+    // The API returns the newest hour first, the chart reads oldest to newest
+    const rows = [...(this.tranformerReadCustom || [])].reverse();
     const selectedItems = this.selectedItem;
     const palette = ['#2563EB', '#10B981', '#F59E0B'];
 
@@ -464,7 +579,7 @@ export class EnergyReportComponent implements OnInit {
       grid: { borderColor: '#E2E8F0', strokeDashArray: 4 },
       xaxis: {
         categories: rows.map((item: any) =>
-          this.formatDateForExcel(item.startDay)
+          this.formatHour(item.startDay)
         ),
         labels: { rotate: -35, style: { colors: '#64748B' } },
       },
@@ -508,6 +623,10 @@ export class EnergyReportComponent implements OnInit {
     );
   }
 
+  formatHour(value: string): string {
+    return value ? formatDate(value, 'yyyy-MM-dd HH:mm', 'en-US') : '';
+  }
+
   formatDateForExcel(value: string | Date): string {
     if (!value) {
       return '';
@@ -534,10 +653,8 @@ export class EnergyReportComponent implements OnInit {
     );
   }
 
-  onFromDateChange(selectedDate: string): void {
-    this.lastDay = selectedDate;
-  }
   ngOnDestroy() {
+    this.readsSubscription?.unsubscribe();
     this._energyService.stopConnection();
   }
 }

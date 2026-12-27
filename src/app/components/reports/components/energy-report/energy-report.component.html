@@ -11,7 +11,7 @@
             type="button"
             class="btn btn-success export-btn"
             (click)="exportExcel()"
-            [disabled]="!tranformerRead?.length && !tranformerReadCustom?.length"
+            [disabled]="isExporting || (!tranformerRead?.length && !tranformerReadCustom?.length)"
           >
             <i class="pi pi-file-excel"></i>
             Export Excel
@@ -79,22 +79,21 @@
         <div class="custom-date-row" *ngIf="customBtnClicked">
           <div>
             <label class="form-label">From</label>
-            <input type="date" class="form-control" [max]="today" formControlName="from" (change)="onFromDateChange($any($event.target).value)" />
+            <input type="datetime-local" class="form-control" [max]="form.get('to')?.value" formControlName="from" />
           </div>
           <div>
             <label class="form-label">To</label>
             <input
-              type="date"
+              type="datetime-local"
               class="form-control"
               [min]="form.get('from')?.value"
-              [max]="today"
               formControlName="to"
             />
           </div>
           <button
             type="button"
             (click)="getTransformerReads()"
-            [disabled]="form.invalid || !selectedtransformer"
+            [disabled]="form.invalid || isRangeInvalid || !selectedtransformer"
             class="btn btn-search btn-icon-text"
           >
             <i class="btn-icon-prepend" data-feather="filter" appFeatherIcon></i>
@@ -125,7 +124,7 @@
       <div class="section-title table-toolbar">
         <div>
           <h5>{{ customBtnClicked ? 'Custom Metric Trend' : selectedMetricGroupLabel + ' Profile' }}</h5>
-          <span>{{ customBtnClicked ? 'Avg values by day with total energy' : 'All metrics in the selected group' }}</span>
+          <span>{{ customBtnClicked ? 'Avg values by hour for the current page' : 'All metrics in the selected group' }}</span>
         </div>
         <p-selectButton
           *ngIf="!customBtnClicked"
@@ -237,7 +236,7 @@
       <div class="section-title table-toolbar">
         <div>
           <h5>Custom Energy Reads</h5>
-          <span>{{ tranformerReadCustom.length }} day(s)</span>
+          <span>{{ totalCount }} hour(s)</span>
         </div>
         <p-selectButton
           [options]="selectOptions"
@@ -252,6 +251,13 @@
       <div class="custom-table-scroll">
       <p-table
         [value]="tranformerReadCustom"
+        [lazy]="true"
+        [paginator]="true"
+        [first]="(page - 1) * pageSize"
+        [rows]="pageSize"
+        [totalRecords]="totalCount"
+        [rowsPerPageOptions]="[20, 50, 100]"
+        (onPage)="onCustomPageChange($event)"
         styleClass="energy-table custom-p-table p-datatable-sm"
       >
         <ng-template pTemplate="header">
@@ -262,7 +268,7 @@
             <th *ngFor="let e of selectedItem" class="max-column">Max {{ e | uppercase }}</th>
             <th *ngFor="let e of selectedItem" class="avg-column">Avg {{ e | uppercase }}</th>
             <th class="energy-column">Total Energy</th>
-            <th class="date-column">Day</th>
+            <th class="date-column">Hour</th>
           </tr>
         </ng-template>
 
@@ -274,7 +280,7 @@
             <td *ngFor="let e of selectedItem" class="max-value">{{ energy[selectedName]?.max?.[e] | number : '1.0-3' }}</td>
             <td *ngFor="let e of selectedItem" class="avg-value">{{ energy[selectedName]?.avg?.[e] | number : '1.0-3' }}</td>
             <td class="energy-value">{{ energy.totalEnergyConsumption | number : '1.0-3' }}</td>
-            <td>{{ energy.startDay | date : 'yyyy-MM-dd' }}</td>
+            <td>{{ energy.startDay | date : 'yyyy-MM-dd HH:mm' }}</td>
           </tr>
         </ng-template>
       </p-table>

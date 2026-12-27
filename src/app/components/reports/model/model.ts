@@ -66,7 +66,10 @@ export interface TransformersRead {
 }
 
 export interface TransformersReads {
-  consumption: number;
-  count: number;
-  reads: TransformersRead[];
+  /** One row per hour that has reads, newest first; startDay is the start of the hour. */
+  consumption: any[];
+  /** Number of hours in the whole period, regardless of the page. */
+  totalCount: number;
+  /** Total for the whole period, regardless of the page. */
+  totalEnergyConsumption: number;
 }

@@ -30,15 +30,35 @@ export class LayoutService {
   public scaleHubConnection!: signalR.HubConnection;
   constructor(private http: HttpClient) {}
 
-  public startConnection(): Promise<void> {
+  /**
+   * Opens the machines hub for one factory. The backend reads `factoryId`
+   * from the URL, joins the factory group and pushes the first snapshot on
+   * `ReceiveFactorySignals` (also after every reconnect), so the handler is
+   * registered before `start()` and no JoinFactoryGroup invoke is needed.
+   */
+  public startConnection(
+    factoryId: number,
+    onMachines: (data: any) => void,
+  ): Promise<void> {
     this.hubConnection = new signalR.HubConnectionBuilder()
-      .withUrl('http://10.1.1.240/Eipico/signalsHub', {
+      .withUrl(`http://10.1.1.240/Eipico/signalsHub?factoryId=${factoryId}`, {
         skipNegotiation: false,
         transport: signalR.HttpTransportType.WebSockets,
       })
       .configureLogging(signalR.LogLevel.Information)
       .withAutomaticReconnect()
       .build();
+
+    this.hubConnection.on('ReceiveFactorySignals', onMachines);
+    this.hubConnection.onreconnecting(() =>
+      console.log('Machine SignalR reconnecting...'),
+    );
+    this.hubConnection.onreconnected(() =>
+      console.log('Machine SignalR reconnected'),
+    );
+    this.hubConnection.onclose((error) =>
+      console.error('Machine SignalR closed', error),
+    );
 
     return this.hubConnection
       .start()
@@ -77,12 +97,6 @@ export class LayoutService {
 
   public onScaleUpdate(callback: (data: any) => void): void {
     this.scaleHubConnection.on('ReceiveScaleUpdate', (data: any) => {
-      callback(data);
-    });
-  }
-
-  public onAllMachineUpdate(callback: (data: any) => void): void {
-    this.hubConnection.on('ReceiveFactorySignals', (data: any) => {
       callback(data);
     });
   }

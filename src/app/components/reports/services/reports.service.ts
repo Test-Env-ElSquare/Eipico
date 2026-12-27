@@ -68,18 +68,23 @@ export class ReportsService {
     );
   }
 
+  /** from (inclusive) and to (exclusive) are formatted as YYYY-MM-DDTHH:mm:ss. */
   TransformersReads(
     transformer: string,
-    start: string,
-    end: string
-  ): Observable<any> {
-    return this._http.get<any>(
+    from: string,
+    to: string,
+    pageNum: number = 1,
+    pageSize: number = 20
+  ): Observable<TransformersReads> {
+    return this._http.get<TransformersReads>(
       environment.url + 'api/Dashboards/TransformersReads',
       {
         params: {
           transformer: transformer,
-          start: start,
-          End: end,
+          from: from,
+          to: to,
+          pageSize: pageSize,
+          pageNum: pageNum,
         },
       }
     );
